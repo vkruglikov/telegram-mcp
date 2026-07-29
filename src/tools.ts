@@ -8,6 +8,8 @@ import { getClient } from './client.js'
 import { explain } from './errors.js'
 import { DOWNLOAD_DIR } from './config.js'
 import { dialogInfo, messageInfo, peerInfo, userInfo } from './format.js'
+import { nameMatcher } from './translit.js'
+import { PROFILE_PATH, deleteProfile, readProfile, writeProfile } from './profile.js'
 
 /** Tool results are JSON — the model reads structure, not prose. */
 function json(value: unknown) {
@@ -117,7 +119,8 @@ export function registerTools(server: McpServer): void {
         'search_chats',
         {
             description:
-                'Find dialogs whose title or username contains the query, case-insensitive. ' +
+                'Find dialogs by title or username. Matches across scripts, so "Вадим" finds ' +
+                '"Vadim" and "Sasha" finds "Саша". ' +
                 'Several chats often match a common first name — check the results and pick ' +
                 'the right chat_id before sending anything.',
             inputSchema: z.object({
@@ -128,13 +131,12 @@ export function registerTools(server: McpServer): void {
         },
         async ({ query, limit }) => {
             const client = await getClient()
-            const needle = query.toLowerCase()
+            const matches = nameMatcher(query)
             const out = []
 
             for await (const dialog of client.iterDialogs({ archived: 'keep' })) {
                 const { peer } = dialog
-                const haystack = `${peer.displayName} ${peer.username ?? ''}`.toLowerCase()
-                if (!haystack.includes(needle)) continue
+                if (!matches(`${peer.displayName} ${peer.username ?? ''}`)) continue
 
                 out.push(dialogInfo(dialog))
                 if (out.length >= limit) break
@@ -319,5 +321,97 @@ export function registerTools(server: McpServer): void {
 
             return json({ ok: true, chat: peerInfo(await client.getPeer(peer)) })
         },
+    )
+
+    register(
+        'sample_my_messages',
+        {
+            description:
+                'Collect messages the user themselves wrote, as raw material for describing ' +
+                'how they write. Private chats only, text only, no recipients — this is a ' +
+                'style sample, not a transcript.',
+            inputSchema: z.object({
+                chats: z.number().int().min(1).max(50).default(15)
+                    .describe('How many recent private dialogs to draw from'),
+                per_chat: z.number().int().min(1).max(100).default(30),
+                min_length: z.number().int().min(1).max(100).default(3)
+                    .describe('Skip anything shorter — "ok", "+", a lone emoji'),
+            }),
+            annotations: READS,
+        },
+        async ({ chats, per_chat, min_length }) => {
+            const client = await getClient()
+            const samples: string[] = []
+            let scanned = 0
+
+            for await (const dialog of client.iterDialogs({ limit: chats })) {
+                // Groups and channels are other people's rooms; how the user writes
+                // to a friend is the signal, and it keeps the sample far smaller.
+                if (dialog.peer.type !== 'user') continue
+                scanned++
+
+                for await (const message of client.iterHistory(dialog.peer.id, {
+                    limit: per_chat,
+                })) {
+                    const text = message.text.trim()
+                    if (!message.isOutgoing || text.length < min_length) continue
+                    samples.push(text)
+                }
+            }
+
+            return json({
+                chats_scanned: scanned,
+                message_count: samples.length,
+                messages: samples,
+            })
+        },
+    )
+
+    register(
+        'save_style_profile',
+        {
+            description:
+                'Store the description of how the user writes. Replaces any previous one. ' +
+                'It is loaded on every start and used when drafting on their behalf.',
+            inputSchema: z.object({
+                profile: z.string().min(1).describe('Markdown describing the writing style'),
+            }),
+            annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+        },
+        async ({ profile }) => {
+            const path = writeProfile(profile)
+            return json({
+                ok: true,
+                path,
+                note: 'Reconnect the server for it to take effect in this session.',
+            })
+        },
+    )
+
+    register(
+        'get_style_profile',
+        {
+            description: 'Show the stored writing-style profile, if there is one.',
+            inputSchema: z.object({}),
+            annotations: { readOnlyHint: true, openWorldHint: false },
+        },
+        async () => {
+            const profile = readProfile()
+            return json(
+                profile
+                    ? { exists: true, path: PROFILE_PATH, profile }
+                    : { exists: false, note: 'Run the personalize prompt to create one.' },
+            )
+        },
+    )
+
+    register(
+        'forget_style_profile',
+        {
+            description: 'Delete the stored writing-style profile.',
+            inputSchema: z.object({}),
+            annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+        },
+        async () => json({ ok: true, deleted: deleteProfile(), path: PROFILE_PATH }),
     )
 }

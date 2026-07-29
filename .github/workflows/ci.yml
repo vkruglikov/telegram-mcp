@@ -29,6 +29,10 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
+      - name: Unit tests
+        shell: bash
+        run: node --test test/*.test.mjs
+
       - name: Server starts and lists its tools
         shell: bash
         run: node scripts/smoke.mjs

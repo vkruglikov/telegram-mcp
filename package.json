@@ -24,6 +24,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs",
     "smoke": "npm run build && node scripts/smoke.mjs",
     "prepublishOnly": "npm run build",
     "login": "npm run build && node dist/index.js login",
