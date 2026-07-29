@@ -25,12 +25,36 @@ const chat = z
 
 const limit = z.number().int().min(1).max(200).default(20)
 
+/**
+ * Hints the client uses to decide what to confirm with the user.
+ *
+ * `openWorldHint` is true everywhere — every call talks to Telegram's servers.
+ * `destructiveHint` marks the two tools with effects nobody can take back.
+ */
+interface Annotations {
+    readOnlyHint?: boolean
+    destructiveHint?: boolean
+    idempotentHint?: boolean
+    openWorldHint?: boolean
+}
+
+/** Reads from Telegram, changes nothing. */
+const READS: Annotations = { readOnlyHint: true, openWorldHint: true }
+
+/** Delivered immediately to someone else, with no way to undo it. */
+const SENDS: Annotations = {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: true,
+}
+
 export function registerTools(server: McpServer): void {
     // Same treatment as the login flow: MTProto errors reach the model as a
     // sentence it can act on, not as a raw RpcError.
     function register<S extends z.ZodObject & StandardSchemaWithJSON>(
         name: string,
-        config: { description: string; inputSchema: S },
+        config: { description: string; inputSchema: S; annotations?: Annotations },
         handler: (args: z.infer<S>) => Promise<ToolResult>,
     ): void {
         // registerTool is overloaded on the schema type, which TS cannot resolve
@@ -52,6 +76,7 @@ export function registerTools(server: McpServer): void {
         {
             description: 'Show which Telegram account this server is signed in as.',
             inputSchema: z.object({}),
+            annotations: READS,
         },
         async () => {
             const client = await getClient()
@@ -69,6 +94,7 @@ export function registerTools(server: McpServer): void {
                 unread_only: z.boolean().default(false),
                 archived: z.boolean().default(false).describe('List archived chats instead.'),
             }),
+            annotations: READS,
         },
         async ({ limit, unread_only, archived }) => {
             const client = await getClient()
@@ -98,6 +124,7 @@ export function registerTools(server: McpServer): void {
                 query: z.string().min(1),
                 limit: z.number().int().min(1).max(50).default(10),
             }),
+            annotations: READS,
         },
         async ({ query, limit }) => {
             const client = await getClient()
@@ -124,6 +151,7 @@ export function registerTools(server: McpServer): void {
                 'Read the most recent messages of a chat, newest first. ' +
                 'Read-only: this does not mark anything as read.',
             inputSchema: z.object({ chat, limit }),
+            annotations: READS,
         },
         async ({ chat, limit }) => {
             const client = await getClient()
@@ -148,6 +176,7 @@ export function registerTools(server: McpServer): void {
                 chat: chat.optional(),
                 limit,
             }),
+            annotations: READS,
         },
         async ({ query, chat, limit }) => {
             const client = await getClient()
@@ -176,6 +205,7 @@ export function registerTools(server: McpServer): void {
                 text: z.string().min(1),
                 reply_to: z.number().int().optional().describe('message_id to reply to'),
             }),
+            annotations: SENDS,
         },
         async ({ chat, text, reply_to }) => {
             const client = await getClient()
@@ -201,6 +231,7 @@ export function registerTools(server: McpServer): void {
                 path: z.string().min(1).describe('Absolute path to a local file'),
                 caption: z.string().optional(),
             }),
+            annotations: SENDS,
         },
         async ({ chat, path, caption }) => {
             const client = await getClient()
@@ -235,6 +266,7 @@ export function registerTools(server: McpServer): void {
                 message_id: z.number().int(),
                 dest_dir: z.string().optional().describe(`Defaults to ${DOWNLOAD_DIR}`),
             }),
+            annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
         },
         async ({ chat, message_id, dest_dir }) => {
             const client = await getClient()
@@ -264,6 +296,7 @@ export function registerTools(server: McpServer): void {
         {
             description: 'List saved contacts.',
             inputSchema: z.object({}),
+            annotations: READS,
         },
         async () => {
             const client = await getClient()
@@ -277,6 +310,7 @@ export function registerTools(server: McpServer): void {
             description:
                 'Mark a chat as read. The other side sees read receipts — this is visible to them.',
             inputSchema: z.object({ chat }),
+            annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
         },
         async ({ chat }) => {
             const client = await getClient()

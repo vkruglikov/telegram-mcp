@@ -34,9 +34,34 @@ async function status(): Promise<void> {
     }
 }
 
+// Sent once at initialize. Everything here is a rule the tool descriptions
+// cannot express on their own, because it spans several calls.
+const INSTRUCTIONS = `This server is signed in as the user's own Telegram account, not a bot.
+Anything it sends comes from them personally.
+
+Resolving a chat
+- Never invent or guess a chat_id. Take it from list_chats or search_chats.
+- One first name usually matches several dialogs. If more than one result is a
+  plausible match, show them and ask which one — do not pick for the user.
+- "me" is Saved Messages, the user's own notes.
+
+Before sending
+- Messages and files are delivered immediately and cannot be unsent.
+- Name the recipient back to the user before the first message of a conversation,
+  so a wrong match is caught before it is delivered rather than after.
+
+Reading
+- get_history and search_messages do not mark anything as read. Only mark_read does,
+  and the other side sees the read receipt, so do not call it just to tidy up.
+- Chat 777000 ("Telegram") is the service chat. It contains login codes and account
+  notifications. Do not read it unless asked, and never repeat a code from it.`
+
 function serve(): void {
     serveStdio(() => {
-        const server = new McpServer({ name: 'telegram', version: VERSION })
+        const server = new McpServer(
+            { name: 'telegram', version: VERSION },
+            { instructions: INSTRUCTIONS },
+        )
         registerTools(server)
         return server
     })
