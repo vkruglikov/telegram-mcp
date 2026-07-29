@@ -209,7 +209,12 @@ export function registerTools(server: McpServer): void {
             const info = await stat(file).catch(() => null)
             if (!info?.isFile()) throw new Error(`No such file: ${file}`)
 
-            const message = await client.sendMedia(chat, InputMedia.auto(file), { caption })
+            // A bare string in InputFileLike is read as a file ID / remote URL, not a path.
+            // Local files need the `file:` prefix, otherwise mtcute tries to parse the path
+            // as a file ID and throws "Unsupported file ID version".
+            const message = await client.sendMedia(chat, InputMedia.auto(`file:${file}`), {
+                caption,
+            })
 
             return json({
                 ok: true,
