@@ -1,0 +1,42 @@
+{
+  "name": "@vkruglikov/telegram-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for your own Telegram account over MTProto",
+  "keywords": ["mcp", "telegram", "mtproto", "claude", "model-context-protocol"],
+  "license": "MIT",
+  "author": "vkruglikov",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vkruglikov/telegram-mcp.git"
+  },
+  "homepage": "https://github.com/vkruglikov/telegram-mcp#readme",
+  "bugs": "https://github.com/vkruglikov/telegram-mcp/issues",
+  "type": "module",
+  "bin": {
+    "telegram-mcp": "dist/index.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": ["dist", "README.md"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "prepublishOnly": "npm run build",
+    "login": "npm run build && node dist/index.js login",
+    "start": "npm run build && node dist/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.0.0",
+    "@mtcute/node": "^0.31.0",
+    "dotenv": "^17.4.2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets — api credentials, and session files that grant full account access
+.env
+*.session
+session.db*
+downloads/

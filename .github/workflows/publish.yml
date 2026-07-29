@@ -1,0 +1,48 @@
+name: Publish
+
+# Tag a release to publish:
+#   npm version patch && git push --follow-tags
+#
+# Auth is npm trusted publishing (OIDC) — no NPM_TOKEN anywhere. It has to be
+# enabled once on npmjs.com, under the package's Settings > Trusted publisher,
+# pointing at this repo and this workflow file. That page only exists after the
+# package does, so the very first release is published by hand.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC token for trusted publishing and provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false # never cache in release builds
+
+      # Trusted publishing needs npm >= 11.5.1.
+      - run: npm install -g npm@latest
+
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/smoke.mjs
+
+      - name: Tag matches package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package version $pkg" >&2
+            exit 1
+          fi
+
+      - run: npm publish --provenance
