@@ -14,6 +14,22 @@ export function peerInfo(peer: Peer) {
     }
 }
 
+/**
+ * A peer found in Telegram's public directory rather than in the user's own
+ * dialogs. There is no shared history to judge it by, so the flags that separate
+ * a real channel from an impostor of the same name travel with it.
+ */
+export function publicPeerInfo(peer: Peer) {
+    return {
+        ...peerInfo(peer),
+        verified: peer.isVerified,
+        scam: peer.isScam || peer.isFake,
+        // A channel, a supergroup and a plain group all read as kind "chat".
+        chat_type: peer.type === 'chat' ? peer.chatType : peer.isBot ? 'bot' : 'user',
+        members: peer.type === 'chat' ? peer.membersCount : null,
+    }
+}
+
 export function userInfo(user: User) {
     return {
         chat_id: user.id,

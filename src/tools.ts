@@ -2,12 +2,12 @@ import { mkdirSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import type { McpServer, StandardSchemaWithJSON } from '@modelcontextprotocol/server'
-import { FileLocation, InputMedia } from '@mtcute/node'
+import { Chat, FileLocation, InputMedia, PeersIndex, User, type tl } from '@mtcute/node'
 import * as z from 'zod'
 import { getClient } from './client.js'
 import { explain } from './errors.js'
 import { DOWNLOAD_DIR } from './config.js'
-import { dialogInfo, messageInfo, peerInfo, userInfo } from './format.js'
+import { dialogInfo, messageInfo, peerInfo, publicPeerInfo, userInfo } from './format.js'
 import { nameMatcher } from './translit.js'
 import { PROFILE_PATH, deleteProfile, readProfile, writeProfile } from './profile.js'
 
@@ -17,6 +17,25 @@ function json(value: unknown) {
 }
 
 type ToolResult = ReturnType<typeof json>
+
+/**
+ * `contacts.search` answers with bare peer references plus a bag of users and
+ * chats to resolve them in. A reference the bag does not cover is dropped rather
+ * than turned into a half-filled result.
+ */
+function foundPeers(refs: tl.TypePeer[], index: PeersIndex) {
+    const out = []
+
+    for (const ref of refs) {
+        if (!index.has(ref)) continue
+
+        const raw = index.get(ref)
+        if (raw._ === 'user') out.push(publicPeerInfo(new User(raw)))
+        else if (raw._ === 'chat' || raw._ === 'channel') out.push(publicPeerInfo(new Chat(raw)))
+    }
+
+    return out
+}
 
 const chat = z
     .union([z.number().int(), z.string()])
@@ -143,6 +162,78 @@ export function registerTools(server: McpServer): void {
             }
 
             return json(out)
+        },
+    )
+
+    register(
+        'search_public_chats',
+        {
+            description:
+                'Search all of Telegram — not the user\'s own dialogs — for public channels, ' +
+                'groups, bots and users by name or @username. Use this to find a chat the ' +
+                'user has never opened; use search_chats for the ones they already have. ' +
+                'Results are split into "mine" (their own contacts and dialogs) and "public" ' +
+                '(everyone else). Public results are strangers: several channels share one ' +
+                'name, and the flags say which is verified and which is flagged as a scam.',
+            inputSchema: z.object({
+                query: z
+                    .string()
+                    .min(1)
+                    .describe('Name, topic or @username. Telegram matches usernames by prefix.'),
+                limit: z.number().int().min(1).max(50).default(20),
+            }),
+            annotations: READS,
+        },
+        async ({ query, limit }) => {
+            const client = await getClient()
+            const found = await client.call({ _: 'contacts.search', q: query, limit })
+            const index = PeersIndex.from(found)
+
+            return json({
+                mine: foundPeers(found.myResults, index),
+                public: foundPeers(found.results, index),
+            })
+        },
+    )
+
+    register(
+        'search_public_posts',
+        {
+            description:
+                'Full-text search over posts in every public channel on Telegram, whether or ' +
+                'not the user follows them. This is the whole network, not the account: use ' +
+                'search_messages for the user\'s own chats. ' +
+                'Telegram rations these searches — the result reports how many free ones are ' +
+                'left today, so do not spend them on repeated near-identical queries.',
+            inputSchema: z.object({
+                query: z
+                    .string()
+                    .min(1)
+                    .describe('Keywords, or a #hashtag. Matches the text of public posts.'),
+                limit,
+            }),
+            annotations: READS,
+        },
+        async ({ query, limit }) => {
+            const client = await getClient()
+            // Telegram will sell further searches for Stars once the free daily quota
+            // is gone. `payStars` stays unset on purpose: spending the user's balance
+            // is not a call a tool should make on its own.
+            const found = await client.searchPostsGlobal(query, { limit })
+            const flood = found.limits
+
+            return json({
+                total: found.total,
+                // Present only while the account still has a free quota to report.
+                free_searches: flood
+                    ? {
+                          this_query_was_free: flood.queryIsFree ?? false,
+                          remaining_today: flood.remains,
+                          per_day: flood.totalDaily,
+                      }
+                    : null,
+                messages: found.map(messageInfo),
+            })
         },
     )
 

@@ -1,16 +1,20 @@
 name: Publish
 
-# Tag a release to publish:
-#   npm version patch && git push --follow-tags
+# Releases are published by hand: bump the version, merge it, then run this
+# workflow from the Actions tab. Nothing publishes on a push — a tag or a merge
+# to main is not a release decision.
 #
 # Auth is npm trusted publishing (OIDC) — no NPM_TOKEN anywhere. It has to be
 # enabled once on npmjs.com, under the package's Settings > Trusted publisher,
 # pointing at this repo and this workflow file. That page only exists after the
 # package does, so the very first release is published by hand.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Pack and check, but do not publish'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,13 +40,21 @@ jobs:
       - run: npm run build
       - run: node scripts/smoke.mjs
 
-      - name: Tag matches package version
+      # Without a tag to check the version against, the registry is the source of
+      # truth: publishing a version that is already there fails halfway through
+      # otherwise, and this says so before anything is uploaded.
+      - name: Version is not published yet
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$pkg" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package version $pkg" >&2
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm — bump the version first" >&2
             exit 1
           fi
+          echo "Publishing $name@$version"
 
-      - run: npm publish --provenance
+      - if: ${{ inputs.dry_run }}
+        run: npm publish --provenance --dry-run
+
+      - if: ${{ !inputs.dry_run }}
+        run: npm publish --provenance

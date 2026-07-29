@@ -54,6 +54,19 @@ Resolving a chat
   not find them rather than sending to the closest guess.
 - "me" is Saved Messages, the user's own notes.
 
+Searching the rest of Telegram
+- search_chats and search_messages only ever see the user's own dialogs.
+  search_public_chats and search_public_posts see all of Telegram, including
+  channels the user has never joined and people they have never met.
+- A chat_id from a public result is a stranger. Reading its history is fine;
+  writing to it is a first contact from the user's personal account, so say who
+  it is and wait for a yes before sending anything.
+- Names in the public directory are not unique — impostors copy popular channels
+  outright. Prefer verified results, skip the ones flagged as scam, and show the
+  username and member count when reporting a find.
+- Free public post searches are metered per day. The result says how many are
+  left; refine a query before repeating it, and do not sweep the same topic twice.
+
 Before sending
 - Messages and files are delivered immediately and cannot be unsent.
 - Name the recipient back to the user before the first message of a conversation,
