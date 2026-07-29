@@ -63,9 +63,19 @@ Or, for any client that reads a JSON config:
 }
 ```
 
-Check it works: `telegram-mcp status` prints the account you are signed in as.
+Check it works:
+
+```sh
+npx @vkruglikov/telegram-mcp status
+```
+
+It prints the account you are signed in as.
 
 ## Commands
+
+The package is `@vkruglikov/telegram-mcp`, the command it installs is `telegram-mcp`.
+Run it either way — `npx @vkruglikov/telegram-mcp <command>` needs no install, and
+`npm i -g @vkruglikov/telegram-mcp` makes the short `telegram-mcp <command>` available.
 
 | Command | What it does |
 |---|---|
