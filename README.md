@@ -2,53 +2,25 @@
 
 MCP server for **your own** Telegram account, over MTProto ([mtcute](https://mtcute.dev)).
 
-Not a bot. It signs in as you, so it sees your private chats — the ones the Bot API can
-never reach. Every call goes to Telegram's servers and returns a real confirmation, and
-the desktop app does not need to be running.
-
-Runs entirely on your machine. Your credentials and session never leave it.
-
-## Requirements
-
-**Node.js 22 or newer.** Check with `node --version`. Node 20 reached end of life in
-April 2026 and has no prebuilt SQLite binaries, so it is not supported.
-
-The session is stored in SQLite via `better-sqlite3`, a native module. Prebuilt binaries
-are published for the even-numbered LTS releases, so 22 and 24 install without a compiler.
-On an odd-numbered Node it builds from source instead and needs a toolchain —
-`xcode-select --install` on macOS, `build-essential` and `python3` on Linux, and Visual
-Studio with the C++ workload on Windows. Sticking to an LTS avoids all of that.
+Not a bot — it signs in as you, so it reaches your private chats. Needs Node 22+.
 
 ## Install
 
-**1. Get your own API credentials.** Log in at [my.telegram.org](https://my.telegram.org) →
-*API development tools* → create an application (platform `Other`, URL and description can
-be blank). You get an `api_id` and an `api_hash`.
-
-> If the page answers with a blank `ERROR`, turn off your VPN, disable browser extensions
-> and retry in a private window. That fixes most cases; the rest usually clear up after a
-> day.
-
-**2. Sign in once**, in a real terminal:
+Two steps, both required, in this order. The first creates your session, the second tells
+the client how to start the server — neither works without the other.
 
 ```sh
+# 1. sign in once — interactive, asks for your phone, the code and 2FA if you use it
 TELEGRAM_API_ID=... TELEGRAM_API_HASH=... npx @vkruglikov/telegram-mcp login
-```
 
-It asks for your phone number, the code Telegram sends to the app, and your 2FA password
-if you have one. This is a terminal command on purpose — as an MCP tool, the code and
-password would pass through the model's context and land in chat logs.
-
-**3. Register the server** with your MCP client. Claude Code:
-
-```sh
+# 2. register the server (Claude Code; same credentials)
 claude mcp add telegram \
   --env TELEGRAM_API_ID=... \
   --env TELEGRAM_API_HASH=... \
   -- npx -y @vkruglikov/telegram-mcp
 ```
 
-Or, for any client that reads a JSON config:
+Any client that reads a JSON config instead:
 
 ```json
 {
@@ -56,40 +28,48 @@ Or, for any client that reads a JSON config:
     "telegram": {
       "command": "npx",
       "args": ["-y", "@vkruglikov/telegram-mcp"],
-      "env": {
-        "TELEGRAM_API_ID": "...",
-        "TELEGRAM_API_HASH": "..."
-      }
+      "env": { "TELEGRAM_API_ID": "...", "TELEGRAM_API_HASH": "..." }
     }
   }
 }
 ```
 
-Check it works:
+Verify with `npx @vkruglikov/telegram-mcp status`.
 
-```sh
-npx @vkruglikov/telegram-mcp status
-```
+## Everything stays on your machine
 
-It prints the account you are signed in as.
+There is no service behind this. The server runs as a local process, talks straight to
+Telegram, and stores everything in `~/.telegram-mcp`:
 
-## Commands
+- `session.db` — your login session
+- `style.md` — your writing-style profile, if you made one
+- `downloads/` — where `download_media` saves files
 
-The package is `@vkruglikov/telegram-mcp`, the command it installs is `telegram-mcp`.
-Run it either way — `npx @vkruglikov/telegram-mcp <command>` needs no install, and
-`npm i -g @vkruglikov/telegram-mcp` makes the short `telegram-mcp <command>` available.
+Nothing is sent anywhere else. No account of ours, no telemetry, no third party ever sees
+your credentials, your session or your messages.
 
-| Command | What it does |
-|---|---|
-| `telegram-mcp` | Run the MCP server over stdio. The default — this is how a client starts it |
-| `telegram-mcp login` | Sign in once, interactively |
-| `telegram-mcp logout` | Revoke the session on Telegram and delete it locally |
-| `telegram-mcp status` | Show which account is signed in |
-| `telegram-mcp help` | Usage summary |
+**Treat `session.db` like a password.** It grants full access to your account without the
+password and without 2FA. Keep it private, never copy it to another machine or into a
+repo. If it leaks, revoke it in Telegram → Settings → Devices.
 
-`logout` revokes server-side first, then deletes the local files. Deleting
-`~/.telegram-mcp` by hand does not revoke anything — the session stays live under
-Telegram → Settings → Devices until you remove it there.
+Signing out: `npx @vkruglikov/telegram-mcp logout` revokes the session server-side and
+deletes it locally. Deleting the folder by hand does not revoke anything.
+
+## Getting TELEGRAM_API_ID and TELEGRAM_API_HASH
+
+They are yours, not ours — one pair per Telegram account, free.
+
+1. Open [my.telegram.org](https://my.telegram.org) and log in with your phone number
+2. Go to **API development tools**
+3. Create an application — platform `Other`, URL and description can be blank
+4. Copy **App api_id** and **App api_hash**
+
+> Blank `ERROR` on that page is a known long-standing bug on Telegram's side. Turn off
+> your VPN, disable browser extensions, retry in a private window. Most cases clear up
+> that way; the rest usually work after a day.
+
+Sign-in is a terminal command, not a tool, on purpose: as a tool, the login code and your
+2FA password would pass through the model's context and land in chat logs.
 
 ## Tools
 
@@ -97,65 +77,72 @@ Telegram → Settings → Devices until you remove it there.
 |---|---|
 | `whoami` | Which account this is signed in as |
 | `list_chats` | Recent dialogs, newest first — the source of `chat_id` |
-| `search_chats` | Find dialogs by title or username |
-| `get_history` | Recent messages of a chat. Does **not** mark them read |
+| `search_chats` | Find dialogs by name. Matches across scripts: `Вадим` finds `Vadim` |
+| `get_history` | Recent messages. Does **not** mark them read |
 | `search_messages` | Full-text search, one chat or account-wide |
 | `send_message` | Send text. Immediate, no undo |
 | `send_file` | Upload a local file |
 | `download_media` | Save a message's attachment |
 | `list_contacts` | Saved contacts |
-| `mark_read` | Mark a chat read — visible to the other side |
+| `mark_read` | Mark a chat read — the other side sees it |
 
-`chat` accepts a numeric `chat_id`, a `@username`, or `"me"` for Saved Messages. Take it
-from `list_chats` or `search_chats` rather than guessing: a common first name matches
-several people, and `send_message` has no undo.
+`chat` takes a numeric `chat_id`, a `@username`, or `"me"` for Saved Messages.
 
-## Where things are stored
+## Writing in your voice
 
-Everything lives in `~/.telegram-mcp` (override with `TELEGRAM_MCP_DIR`):
+Three prompts, which Claude Code shows as slash commands:
 
-- `session.db` — the login session
-- `downloads/` — default target for `download_media` (override with `TELEGRAM_DOWNLOAD_DIR`)
+| Prompt | |
+|---|---|
+| `personalize` | Reads messages you have sent, describes how you write, saves it |
+| `draft_reply` | Drafts a reply in that voice. Shows it, never sends |
+| `catch_up` | Summarises unread chats and flags what needs an answer |
 
-**`session.db` grants full access to your account without a password and without 2FA.**
-Keep the directory private, never copy it to another machine or into a repo. If it leaks,
-revoke it in Telegram → Settings → Devices, which invalidates it immediately.
+`personalize` samples your own messages from recent private chats, works out the patterns
+— length, punctuation, emoji, greetings, what you never do — and stores the description in
+`~/.telegram-mcp/style.md`. It shows you the profile before saving. From the next start it
+is loaded automatically, so drafts sound like you without being asked each time.
 
-Signing out: `telegram-mcp logout`, or `Settings → Devices` in any Telegram client.
+The profile describes *how* you write, not what you think. Facts, opinions and
+commitments are still yours to supply, and drafts are always shown before anything is
+sent. `get_style_profile` prints it, `forget_style_profile` deletes it.
 
-## Local development
+The server also ships usage rules to the client: resolve a chat before sending, never
+guess an id, ask when a name matches several people. Read tools are annotated read-only
+and the two sending tools are flagged as irreversible, so clients can confirm before
+they fire.
+
+## Commands
+
+`npx @vkruglikov/telegram-mcp <command>`, or just `telegram-mcp <command>` after
+`npm i -g @vkruglikov/telegram-mcp`.
+
+| Command | |
+|---|---|
+| *(none)* | Run the MCP server over stdio — how a client starts it |
+| `login` | Sign in, interactively |
+| `logout` | Revoke the session and delete it |
+| `status` | Show the signed-in account |
+| `help` | Usage |
+
+## Development
 
 ```sh
 npm install
-cp .env.example .env      # fill in your api_id / api_hash
-npm run build
-npm run smoke             # starts the server and checks every tool is registered
-node dist/index.js login
-node dist/index.js status
+cp .env.example .env
+npm test        # unit tests
+npm run smoke   # starts the server, checks every tool is registered
 ```
 
-## Releasing
-
-CI builds on Linux, macOS and Windows against Node 22 and 24, then runs the smoke test.
-
-Publishing is automated on tags and authenticated with npm trusted publishing (OIDC), so
-there is no token in the repository:
+Releases go out by tag, authenticated with npm trusted publishing (OIDC) — no token in
+the repo:
 
 ```sh
 npm version patch && git push --follow-tags
 ```
 
-The first release is manual — npm only offers the *Trusted publisher* setting once the
-package exists:
-
-```sh
-npm login
-npm publish --access public
-```
-
-Then, on npmjs.com, open the package's **Settings → Trusted publisher**, choose GitHub
-Actions, and point it at `vkruglikov/telegram-mcp` with workflow `publish.yml`. Every
-later release goes out by tag alone.
+The first publish is manual (`npm publish --access public`), since npm only offers the
+*Trusted publisher* setting once the package exists.
 
 ## License
 

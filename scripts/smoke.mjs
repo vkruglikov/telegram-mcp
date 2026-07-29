@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-const EXPECTED = [
+const EXPECTED_TOOLS = [
     'whoami',
     'list_chats',
     'search_chats',
@@ -20,7 +20,13 @@ const EXPECTED = [
     'download_media',
     'list_contacts',
     'mark_read',
+    'sample_my_messages',
+    'save_style_profile',
+    'get_style_profile',
+    'forget_style_profile',
 ]
+
+const EXPECTED_PROMPTS = ['personalize', 'draft_reply', 'catch_up']
 
 const server = spawn(process.execPath, [join(ROOT, 'dist', 'index.js')], {
     env: { ...process.env, TELEGRAM_API_ID: '1', TELEGRAM_API_HASH: 'smoke' },
@@ -41,6 +47,7 @@ send({
 })
 send({ jsonrpc: '2.0', method: 'notifications/initialized' })
 send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+send({ jsonrpc: '2.0', id: 3, method: 'prompts/list' })
 
 const fail = (reason) => {
     console.error(`smoke: ${reason}`)
@@ -61,22 +68,39 @@ server.stdout.on('data', (chunk) => {
         if (!line.trim()) continue
 
         const message = JSON.parse(line)
-        if (message.id !== 2) continue
+
+        if (message.id === 2) {
+            checkTools(message)
+            continue
+        }
+        if (message.id !== 3) continue
 
         clearTimeout(timer)
 
-        const found = (message.result?.tools ?? []).map((tool) => tool.name).sort()
-        const missing = EXPECTED.filter((name) => !found.includes(name))
+        const found = (message.result?.prompts ?? []).map((prompt) => prompt.name).sort()
+        const missing = EXPECTED_PROMPTS.filter((name) => !found.includes(name))
 
-        if (missing.length) fail(`missing tools: ${missing.join(', ')}`)
-        if (found.length !== EXPECTED.length) {
-            fail(`expected ${EXPECTED.length} tools, got ${found.length}: ${found.join(', ')}`)
+        if (missing.length) fail(`missing prompts: ${missing.join(', ')}`)
+        if (found.length !== EXPECTED_PROMPTS.length) {
+            fail(`expected ${EXPECTED_PROMPTS.length} prompts, got ${found.join(', ')}`)
         }
 
-        console.log(`smoke: ok — ${found.length} tools registered`)
+        console.log(
+            `smoke: ok — ${EXPECTED_TOOLS.length} tools and ${found.length} prompts registered`,
+        )
         server.kill()
         process.exit(0)
     }
 })
+
+function checkTools(message) {
+    const found = (message.result?.tools ?? []).map((tool) => tool.name).sort()
+    const missing = EXPECTED_TOOLS.filter((name) => !found.includes(name))
+
+    if (missing.length) fail(`missing tools: ${missing.join(', ')}`)
+    if (found.length !== EXPECTED_TOOLS.length) {
+        fail(`expected ${EXPECTED_TOOLS.length} tools, got ${found.length}: ${found.join(', ')}`)
+    }
+}
 
 server.on('exit', (code) => fail(`server exited early with code ${code}`))

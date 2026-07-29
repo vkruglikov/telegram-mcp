@@ -4,6 +4,8 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { closeClient, getClient } from './client.js'
 import { login } from './login.js'
 import { logout } from './logout.js'
+import { readProfile } from './profile.js'
+import { registerPrompts } from './prompts.js'
 import { registerTools } from './tools.js'
 
 const VERSION = '0.1.0'
@@ -43,6 +45,13 @@ Resolving a chat
 - Never invent or guess a chat_id. Take it from list_chats or search_chats.
 - One first name usually matches several dialogs. If more than one result is a
   plausible match, show them and ask which one — do not pick for the user.
+- The user says a name the way they speak it; the contact may be saved in another
+  script or spelling. search_chats already matches "Вадим" against "Vadim" and
+  back, so search the name as given first.
+- If that finds nothing, the contact is probably saved under something else: a
+  short form (Саша for Александр, Dima for Dmitry), a surname, a @username, or a
+  nickname. Try those, or fall back to list_chats and look. Report that you could
+  not find them rather than sending to the closest guess.
 - "me" is Saved Messages, the user's own notes.
 
 Before sending
@@ -56,13 +65,29 @@ Reading
 - Chat 777000 ("Telegram") is the service chat. It contains login codes and account
   notifications. Do not read it unless asked, and never repeat a code from it.`
 
+function buildInstructions(): string {
+    const profile = readProfile()
+    if (!profile) return INSTRUCTIONS
+
+    return `${INSTRUCTIONS}
+
+How the user writes
+The description below was built from their own sent messages by the personalize prompt.
+Use it when drafting on their behalf, so a message reads as theirs. It says how they
+write, not what they think — never invent a fact, an opinion or a commitment to fit the
+voice, and show a draft before sending it.
+
+${profile}`
+}
+
 function serve(): void {
     serveStdio(() => {
         const server = new McpServer(
             { name: 'telegram', version: VERSION },
-            { instructions: INSTRUCTIONS },
+            { instructions: buildInstructions() },
         )
         registerTools(server)
+        registerPrompts(server)
         return server
     })
 }
