@@ -10,12 +10,14 @@ Runs entirely on your machine. Your credentials and session never leave it.
 
 ## Requirements
 
-**Node.js 20 or newer.** Check with `node --version`.
+**Node.js 22 or newer.** Check with `node --version`. Node 20 reached end of life in
+April 2026 and has no prebuilt SQLite binaries, so it is not supported.
 
-The session is stored in SQLite via `better-sqlite3`, which is a native module.
-`npm` downloads a prebuilt binary for common platforms and falls back to compiling from
-source, so on an unusual OS/Node combination the install may need a build toolchain —
-`xcode-select --install` on macOS, `build-essential` and `python3` on Linux.
+The session is stored in SQLite via `better-sqlite3`, a native module. Prebuilt binaries
+are published for the even-numbered LTS releases, so 22 and 24 install without a compiler.
+On an odd-numbered Node it builds from source instead and needs a toolchain —
+`xcode-select --install` on macOS, `build-essential` and `python3` on Linux, and Visual
+Studio with the C++ workload on Windows. Sticking to an LTS avoids all of that.
 
 ## Install
 
@@ -134,7 +136,7 @@ node dist/index.js status
 
 ## Releasing
 
-CI builds on Linux, macOS and Windows against Node 20 and 24, then runs the smoke test.
+CI builds on Linux, macOS and Windows against Node 22 and 24, then runs the smoke test.
 
 Publishing is automated on tags and authenticated with npm trusted publishing (OIDC), so
 there is no token in the repository:
