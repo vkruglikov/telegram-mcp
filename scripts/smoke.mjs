@@ -26,6 +26,7 @@ const EXPECTED_TOOLS = [
     'save_style_profile',
     'get_style_profile',
     'forget_style_profile',
+    'list_accounts',
 ]
 
 const EXPECTED_PROMPTS = ['personalize', 'draft_reply', 'catch_up']
