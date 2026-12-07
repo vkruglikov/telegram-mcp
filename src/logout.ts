@@ -1,13 +1,12 @@
-import { rmSync } from 'node:fs'
-import { createClient } from './client.js'
-import { SESSION_PATH } from './config.js'
+import { existsSync, rmSync } from 'node:fs'
+import { DEFAULT_ACCOUNT } from './accounts.js'
+import { createClient, sessionPathOf } from './client.js'
 import { explain } from './errors.js'
 
-/** SQLite leaves these next to the database file. */
-const SESSION_FILES = [SESSION_PATH, `${SESSION_PATH}-wal`, `${SESSION_PATH}-shm`]
-
-function removeSessionFiles(): void {
-    for (const file of SESSION_FILES) rmSync(file, { force: true })
+function removeSessionFiles(account: string): void {
+    const path = sessionPathOf(account)
+    // SQLite leaves these next to the database file.
+    for (const file of [path, `${path}-wal`, `${path}-shm`]) rmSync(file, { force: true })
 }
 
 /**
@@ -16,20 +15,26 @@ function removeSessionFiles(): void {
  * Deleting the file alone would leave the session listed and usable under
  * Settings > Devices, so the server call comes first.
  */
-export async function logout(): Promise<void> {
-    const client = createClient()
+export async function logout(account: string = DEFAULT_ACCOUNT): Promise<void> {
+    if (account !== DEFAULT_ACCOUNT && !existsSync(sessionPathOf(account))) {
+        console.log(`No account named "${account}" — nothing to sign out.`)
+        process.exitCode = 1
+        return
+    }
+
+    const client = createClient(account)
 
     try {
         const self = await client.getMe().catch(() => null)
 
         if (!self) {
-            removeSessionFiles()
-            console.log('Not signed in. Local session files removed.')
+            removeSessionFiles(account)
+            console.log(`Account "${account}" is not signed in. Local session files removed.`)
             return
         }
 
         await client.logOut()
-        console.log(`Signed out ${self.displayName} (id ${self.id}).`)
+        console.log(`Signed out ${self.displayName} (id ${self.id}), account "${account}".`)
         console.log('The session is revoked on Telegram and deleted locally.')
     } catch (err) {
         const known = explain(err)
@@ -40,6 +45,6 @@ export async function logout(): Promise<void> {
     } finally {
         // logOut already tears the connection down; destroy is best-effort.
         await client.destroy().catch(() => {})
-        removeSessionFiles()
+        removeSessionFiles(account)
     }
 }

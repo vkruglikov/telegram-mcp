@@ -47,6 +47,26 @@ Node 22+.
 
 `logout` revokes the session server-side and deletes it locally.
 
+## Multiple accounts
+
+One server can hold several of your Telegram accounts. The one you signed in with above is
+`main` — nothing changes for it. Add another under a name of your choice (lowercase
+letters, digits, `_` and `-`, up to 32 characters):
+
+```sh
+npx @vkruglikov/telegram-mcp login --account work
+npx @vkruglikov/telegram-mcp status --account work
+npx @vkruglikov/telegram-mcp logout --account work
+```
+
+Every tool that talks to Telegram takes an optional `account` parameter; leave it out and
+it uses `main`. `list_accounts` shows the configured accounts and whether each is signed in
+(read from the session file, without connecting). `whoami`, `send_message` and `send_file`
+report which account and which user the call went through. Before the first message from a
+non-main account, the model names the account and the recipient to you.
+
+The style profile is global and describes your own voice, so it is meant for `main`.
+
 ## Features
 
 Your account:
@@ -61,6 +81,7 @@ Your account:
 | `download_media` | Save an attachment |
 | `mark_read` | The only tool that marks anything read — the other side sees it |
 | `list_contacts` | Saved contacts |
+| `whoami` / `list_accounts` | Which user an account is signed in as; all configured accounts |
 
 All of Telegram, not just your chats:
 
@@ -91,14 +112,15 @@ stay yours to supply.
 Local process, straight to Telegram, no service in between. Everything lives in
 `~/.telegram-mcp`:
 
-- `session.db` — your login session
+- `session.db` — the login session of `main`
+- `accounts/<name>/session.db` — the session of every other account (folders are `0700`)
 - `style.md` — your style profile, if you made one
 - `downloads/` — downloaded attachments
 
 No telemetry, no account of ours, no third party. Credentials, session and messages go
 nowhere else.
 
-**Treat `session.db` like a password.** It grants full access to your account without the
+**Treat every `session.db` like a password.** It grants full access to your account without the
 password and without 2FA. Never copy it to another machine or into a repo. If it leaks,
 revoke it in Telegram → Settings → Devices. Deleting the folder by hand revokes nothing —
 use `logout`.

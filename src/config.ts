@@ -8,8 +8,6 @@ loadEnv({ quiet: true })
 /** Everything this server persists lives here — one directory, easy to wipe. */
 export const DATA_DIR = process.env.TELEGRAM_MCP_DIR ?? join(homedir(), '.telegram-mcp')
 
-export const SESSION_PATH = join(DATA_DIR, 'session.db')
-
 export const DOWNLOAD_DIR = process.env.TELEGRAM_DOWNLOAD_DIR ?? join(DATA_DIR, 'downloads')
 
 export interface Credentials {

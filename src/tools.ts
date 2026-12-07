@@ -4,7 +4,8 @@ import { basename, join, resolve } from 'node:path'
 import type { McpServer, StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import { Chat, FileLocation, InputMedia, PeersIndex, User, type tl } from '@mtcute/node'
 import * as z from 'zod'
-import { getClient } from './client.js'
+import { getClient, listAccounts } from './client.js'
+import { DEFAULT_ACCOUNT, parseAccountName } from './accounts.js'
 import { explain } from './errors.js'
 import { probeVideo, sendKind } from './media.js'
 import { DOWNLOAD_DIR } from './config.js'
@@ -46,6 +47,23 @@ const chat = z
     )
 
 const limit = z.number().int().min(1).max(200).default(20)
+
+const account = z
+    .string()
+    .optional()
+    .describe(
+        'Which of the user\'s Telegram accounts to use (see list_accounts). Omit for "main", ' +
+            'the user\'s own personal account.',
+    )
+
+/** Who a message went out as, so the caller sees the sender in the result. */
+async function sender(client: Awaited<ReturnType<typeof getClient>>, name: string | undefined) {
+    const self = await client.getMe()
+    return {
+        account: parseAccountName(name),
+        sent_as: { id: self.id, name: self.displayName, username: self.username },
+    }
+}
 
 /**
  * Hints the client uses to decide what to confirm with the user.
@@ -96,13 +114,31 @@ export function registerTools(server: McpServer): void {
     register(
         'whoami',
         {
-            description: 'Show which Telegram account this server is signed in as.',
-            inputSchema: z.object({}),
+            description:
+                'Show which Telegram user an account is signed in as. Defaults to "main"; ' +
+                'pass account to check another one.',
+            inputSchema: z.object({ account }),
             annotations: READS,
         },
+        async ({ account }) => {
+            const client = await getClient(account)
+            return json({ account: parseAccountName(account), ...userInfo(await client.getMe()) })
+        },
+    )
+
+    register(
+        'list_accounts',
+        {
+            description:
+                'List the Telegram accounts configured on this machine (each has its own ' +
+                'session) and whether each is signed in. "main" is the user\'s own personal ' +
+                'account and the default for every tool; pass account to use another.',
+            inputSchema: z.object({}),
+            annotations: { readOnlyHint: true, openWorldHint: false },
+        },
         async () => {
-            const client = await getClient()
-            return json(userInfo(await client.getMe()))
+            const accounts = await listAccounts()
+            return json({ default: DEFAULT_ACCOUNT, accounts })
         },
     )
 
@@ -112,14 +148,15 @@ export function registerTools(server: McpServer): void {
             description:
                 'List recent dialogs, newest first. Use the returned chat_id for every other tool.',
             inputSchema: z.object({
+                account,
                 limit,
                 unread_only: z.boolean().default(false),
                 archived: z.boolean().default(false).describe('List archived chats instead.'),
             }),
             annotations: READS,
         },
-        async ({ limit, unread_only, archived }) => {
-            const client = await getClient()
+        async ({ account, limit, unread_only, archived }) => {
+            const client = await getClient(account)
             const out = []
 
             for await (const dialog of client.iterDialogs({
@@ -144,13 +181,14 @@ export function registerTools(server: McpServer): void {
                 'Several chats often match a common first name — check the results and pick ' +
                 'the right chat_id before sending anything.',
             inputSchema: z.object({
+                account,
                 query: z.string().min(1),
                 limit: z.number().int().min(1).max(50).default(10),
             }),
             annotations: READS,
         },
-        async ({ query, limit }) => {
-            const client = await getClient()
+        async ({ account, query, limit }) => {
+            const client = await getClient(account)
             const matches = nameMatcher(query)
             const out = []
 
@@ -177,6 +215,7 @@ export function registerTools(server: McpServer): void {
                 '(everyone else). Public results are strangers: several channels share one ' +
                 'name, and the flags say which is verified and which is flagged as a scam.',
             inputSchema: z.object({
+                account,
                 query: z
                     .string()
                     .min(1)
@@ -185,8 +224,8 @@ export function registerTools(server: McpServer): void {
             }),
             annotations: READS,
         },
-        async ({ query, limit }) => {
-            const client = await getClient()
+        async ({ account, query, limit }) => {
+            const client = await getClient(account)
             const found = await client.call({ _: 'contacts.search', q: query, limit })
             const index = PeersIndex.from(found)
 
@@ -207,6 +246,7 @@ export function registerTools(server: McpServer): void {
                 'Telegram rations these searches — the result reports how many free ones are ' +
                 'left today, so do not spend them on repeated near-identical queries.',
             inputSchema: z.object({
+                account,
                 query: z
                     .string()
                     .min(1)
@@ -215,8 +255,8 @@ export function registerTools(server: McpServer): void {
             }),
             annotations: READS,
         },
-        async ({ query, limit }) => {
-            const client = await getClient()
+        async ({ account, query, limit }) => {
+            const client = await getClient(account)
             // Telegram will sell further searches for Stars once the free daily quota
             // is gone. `payStars` stays unset on purpose: spending the user's balance
             // is not a call a tool should make on its own.
@@ -244,11 +284,11 @@ export function registerTools(server: McpServer): void {
             description:
                 'Read the most recent messages of a chat, newest first. ' +
                 'Read-only: this does not mark anything as read.',
-            inputSchema: z.object({ chat, limit }),
+            inputSchema: z.object({ account, chat, limit }),
             annotations: READS,
         },
-        async ({ chat, limit }) => {
-            const client = await getClient()
+        async ({ account, chat, limit }) => {
+            const client = await getClient(account)
             const out = []
 
             for await (const message of client.iterHistory(chat, { limit })) {
@@ -266,14 +306,15 @@ export function registerTools(server: McpServer): void {
                 'Full-text search over messages, inside one chat or across the whole account ' +
                 'when chat is omitted.',
             inputSchema: z.object({
+                account,
                 query: z.string().min(1),
                 chat: chat.optional(),
                 limit,
             }),
             annotations: READS,
         },
-        async ({ query, chat, limit }) => {
-            const client = await getClient()
+        async ({ account, query, chat, limit }) => {
+            const client = await getClient(account)
             const out = []
 
             for await (const message of client.iterSearchMessages({
@@ -293,20 +334,25 @@ export function registerTools(server: McpServer): void {
         {
             description:
                 'Send a text message. It is delivered immediately and there is no undo — ' +
-                'confirm the chat_id came from list_chats or search_chats first.',
+                'confirm the chat_id came from list_chats or search_chats first. ' +
+                'Sends from "main" unless account is given. Before the first message from a ' +
+                'non-main account, name the account and the recipient to the user. ' +
+                'Drafting in the user\'s own voice (style profile) applies to main only.',
             inputSchema: z.object({
+                account,
                 chat,
                 text: z.string().min(1),
                 reply_to: z.number().int().optional().describe('message_id to reply to'),
             }),
             annotations: SENDS,
         },
-        async ({ chat, text, reply_to }) => {
-            const client = await getClient()
+        async ({ account, chat, text, reply_to }) => {
+            const client = await getClient(account)
             const message = await client.sendText(chat, text, { replyTo: reply_to })
 
             return json({
                 ok: true,
+                ...(await sender(client, account)),
                 message_id: message.id,
                 chat_id: message.chat.id,
                 chat_name: message.chat.displayName,
@@ -319,8 +365,11 @@ export function registerTools(server: McpServer): void {
         'send_file',
         {
             description:
-                'Upload a local file to a chat. Delivered immediately, no undo.',
+                'Upload a local file to a chat. Delivered immediately, no undo. ' +
+                'Sends from "main" unless account is given. Before the first message from a ' +
+                'non-main account, name the account and the recipient to the user.',
             inputSchema: z.object({
+                account,
                 chat,
                 path: z.string().min(1).describe('Absolute path to a local file'),
                 caption: z.string().optional(),
@@ -333,8 +382,8 @@ export function registerTools(server: McpServer): void {
             }),
             annotations: SENDS,
         },
-        async ({ chat, path, caption, as }) => {
-            const client = await getClient()
+        async ({ account, chat, path, caption, as }) => {
+            const client = await getClient(account)
             const file = resolve(path)
 
             const info = await stat(file).catch(() => null)
@@ -355,6 +404,7 @@ export function registerTools(server: McpServer): void {
 
             return json({
                 ok: true,
+                ...(await sender(client, account)),
                 message_id: message.id,
                 chat_id: message.chat.id,
                 file: basename(file),
@@ -369,14 +419,15 @@ export function registerTools(server: McpServer): void {
         {
             description: 'Download the media attached to one message. Returns the saved path.',
             inputSchema: z.object({
+                account,
                 chat,
                 message_id: z.number().int(),
                 dest_dir: z.string().optional().describe(`Defaults to ${DOWNLOAD_DIR}`),
             }),
             annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
         },
-        async ({ chat, message_id, dest_dir }) => {
-            const client = await getClient()
+        async ({ account, chat, message_id, dest_dir }) => {
+            const client = await getClient(account)
             const [message] = await client.getMessages(chat, [message_id])
 
             const media = message?.media
@@ -402,11 +453,11 @@ export function registerTools(server: McpServer): void {
         'list_contacts',
         {
             description: 'List saved contacts.',
-            inputSchema: z.object({}),
+            inputSchema: z.object({ account }),
             annotations: READS,
         },
-        async () => {
-            const client = await getClient()
+        async ({ account }) => {
+            const client = await getClient(account)
             return json((await client.getContacts()).map(userInfo))
         },
     )
@@ -416,11 +467,11 @@ export function registerTools(server: McpServer): void {
         {
             description:
                 'Mark a chat as read. The other side sees read receipts — this is visible to them.',
-            inputSchema: z.object({ chat }),
+            inputSchema: z.object({ account, chat }),
             annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
         },
-        async ({ chat }) => {
-            const client = await getClient()
+        async ({ account, chat }) => {
+            const client = await getClient(account)
             const peer = await client.resolvePeer(chat)
             await client.readHistory(peer)
 
@@ -434,8 +485,10 @@ export function registerTools(server: McpServer): void {
             description:
                 'Collect messages the user themselves wrote, as raw material for describing ' +
                 'how they write. Private chats only, text only, no recipients — this is a ' +
-                'style sample, not a transcript.',
+                'style sample, not a transcript. The style profile is the user\'s own voice, ' +
+                'so sample the main account (the default).',
             inputSchema: z.object({
+                account,
                 chats: z.number().int().min(1).max(50).default(15)
                     .describe('How many recent private dialogs to draw from'),
                 per_chat: z.number().int().min(1).max(100).default(30),
@@ -444,8 +497,8 @@ export function registerTools(server: McpServer): void {
             }),
             annotations: READS,
         },
-        async ({ chats, per_chat, min_length }) => {
-            const client = await getClient()
+        async ({ account, chats, per_chat, min_length }) => {
+            const client = await getClient(account)
             const samples: string[] = []
             let scanned = 0
 
@@ -477,7 +530,8 @@ export function registerTools(server: McpServer): void {
         {
             description:
                 'Store the description of how the user writes. Replaces any previous one. ' +
-                'It is loaded on every start and used when drafting on their behalf.',
+                'It is loaded on every start and used when drafting on their behalf from the ' +
+                'main account. One global profile, not per account.',
             inputSchema: z.object({
                 profile: z.string().min(1).describe('Markdown describing the writing style'),
             }),

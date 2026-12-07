@@ -1,5 +1,5 @@
-import { createClient } from './client.js'
-import { DATA_DIR, SESSION_PATH } from './config.js'
+import { DEFAULT_ACCOUNT } from './accounts.js'
+import { accountDirOf, createClient, sessionPathOf } from './client.js'
 import { explain } from './errors.js'
 import { Cancelled, createPrompt } from './prompt.js'
 
@@ -15,19 +15,23 @@ function normalizePhone(input: string): string {
  * Deliberately not an MCP tool: the login code and the 2FA password would
  * otherwise travel through the model's context and end up in chat logs.
  */
-export async function login(): Promise<void> {
-    const client = createClient()
+export async function login(account: string = DEFAULT_ACCOUNT): Promise<void> {
+    const client = createClient(account)
+    const label = account === DEFAULT_ACCOUNT ? '' : ` (account "${account}")`
 
     try {
         const existing = await client.getMe().catch(() => null)
         if (existing) {
-            console.log(`Already signed in as ${existing.displayName} (id ${existing.id}).`)
-            console.log('To switch accounts, sign out in Telegram > Settings > Devices')
-            console.log(`or delete ${DATA_DIR}, then run this again.`)
+            console.log(`Already signed in as ${existing.displayName} (id ${existing.id})${label}.`)
+            console.log(
+                'To switch, run `telegram-mcp logout' +
+                    (account === DEFAULT_ACCOUNT ? '' : ` --account ${account}`) +
+                    '` first, or add another account with `telegram-mcp login --account <name>`.',
+            )
             return
         }
 
-        await signIn(client)
+        await signIn(client, account)
     } catch (err) {
         if (!(err instanceof Cancelled)) throw err
         console.log('\nCancelled. Nothing was saved.')
@@ -42,11 +46,13 @@ export async function login(): Promise<void> {
  * consuming stdin the moment it exists, so creating it earlier would swallow
  * piped input while the account check is still in flight.
  */
-async function signIn(client: ReturnType<typeof createClient>): Promise<void> {
+async function signIn(client: ReturnType<typeof createClient>, account: string): Promise<void> {
     const prompt = createPrompt()
 
     try {
-        console.log('Signing in to Telegram. Ctrl+C to stop.\n')
+        console.log(
+            `Signing in to Telegram${account === DEFAULT_ACCOUNT ? '' : ` as account "${account}"`}. Ctrl+C to stop.\n`,
+        )
 
         for (;;) {
             const phone = normalizePhone(await prompt.ask('Phone number, with country code: '))
@@ -70,10 +76,10 @@ async function signIn(client: ReturnType<typeof createClient>): Promise<void> {
                 })
 
                 console.log(`\nSigned in as ${self.displayName} (id ${self.id}).`)
-                console.log(`Session saved to ${SESSION_PATH}`)
+                console.log(`Account: ${account}. Session saved to ${sessionPathOf(account)}`)
                 console.log(
                     '\nThat file grants full access to the account without a password and\n' +
-                        `without 2FA. Keep ${DATA_DIR} private and never copy it elsewhere.\n` +
+                        `without 2FA. Keep ${accountDirOf(account)} private and never copy it elsewhere.\n` +
                         'If it leaks, revoke it in Telegram > Settings > Devices.',
                 )
                 return

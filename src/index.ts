@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
+import { accountFromArgs } from './accounts.js'
 import { closeClient, getClient } from './client.js'
 import { login } from './login.js'
 import { logout } from './logout.js'
@@ -20,14 +21,18 @@ Usage: telegram-mcp [command]
   status    Show which account is signed in
   help      Show this message
 
+  login, logout and status take --account <name> to work with another
+  account (lowercase a-z, 0-9, _ and -; default "main"). Tools pick the
+  account per call with their "account" parameter.
+
 Credentials come from TELEGRAM_API_ID and TELEGRAM_API_HASH.
 Get your own at https://my.telegram.org -> API development tools.`
 
-async function status(): Promise<void> {
+async function status(account: string): Promise<void> {
     try {
-        const client = await getClient()
+        const client = await getClient(account)
         const self = await client.getMe()
-        console.log(`Signed in as ${self.displayName} (id ${self.id}).`)
+        console.log(`Account "${account}": signed in as ${self.displayName} (id ${self.id}).`)
     } catch (err) {
         console.log(err instanceof Error ? err.message : String(err))
         process.exitCode = 1
@@ -40,6 +45,14 @@ async function status(): Promise<void> {
 // cannot express on their own, because it spans several calls.
 const INSTRUCTIONS = `This server is signed in as the user's own Telegram account, not a bot.
 Anything it sends comes from them personally.
+
+Accounts
+- The server can hold several of the user's Telegram accounts. "main" is the default
+  and is the user's own personal account. Every tool that talks to Telegram takes an
+  optional "account"; leave it out for main. list_accounts shows what is configured.
+- Sending from any other account requires passing "account" explicitly. Before the
+  first message from a non-main account, name both the account and the recipient
+  back to the user.
 
 Resolving a chat
 - Never invent or guess a chat_id. Take it from list_chats or search_chats.
@@ -86,7 +99,8 @@ function buildInstructions(): string {
 
 How the user writes
 The description below was built from their own sent messages by the personalize prompt.
-Use it when drafting on their behalf, so a message reads as theirs. It says how they
+Use it when drafting on their behalf from the main account, so a message reads as theirs
+(other accounts are not the user's own voice). It says how they
 write, not what they think — never invent a fact, an opinion or a commitment to fit the
 voice, and show a draft before sending it.
 
@@ -107,15 +121,24 @@ function serve(): void {
 
 const command = process.argv[2]
 
+function account(): string {
+    try {
+        return accountFromArgs(process.argv.slice(3))
+    } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err))
+        process.exit(1)
+    }
+}
+
 switch (command) {
     case 'login':
-        await login()
+        await login(account())
         break
     case 'logout':
-        await logout()
+        await logout(account())
         break
     case 'status':
-        await status()
+        await status(account())
         break
     case undefined:
     case 'serve':
