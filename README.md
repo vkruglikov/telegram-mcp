@@ -57,7 +57,7 @@ Your account:
 | `search_chats` | Find a dialog by name — `Вадим` also matches `Vadim` |
 | `get_history` | Read a chat. Does not mark it read |
 | `search_messages` | Full-text, one chat or the whole account |
-| `send_message` / `send_file` | Delivered immediately, no undo |
+| `send_message` / `send_file` | Delivered immediately, no undo. `send_file` sends `.jpg/.png/.webp` as a photo and `.mp4/.mov/.m4v` as a playable video (size and length via `ffprobe` if installed), the rest as a file; `as` overrides it |
 | `download_media` | Save an attachment |
 | `mark_read` | The only tool that marks anything read — the other side sees it |
 | `list_contacts` | Saved contacts |

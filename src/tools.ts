@@ -6,6 +6,7 @@ import { Chat, FileLocation, InputMedia, PeersIndex, User, type tl } from '@mtcu
 import * as z from 'zod'
 import { getClient } from './client.js'
 import { explain } from './errors.js'
+import { probeVideo, sendKind } from './media.js'
 import { DOWNLOAD_DIR } from './config.js'
 import { dialogInfo, messageInfo, peerInfo, publicPeerInfo, userInfo } from './format.js'
 import { nameMatcher } from './translit.js'
@@ -323,10 +324,16 @@ export function registerTools(server: McpServer): void {
                 chat,
                 path: z.string().min(1).describe('Absolute path to a local file'),
                 caption: z.string().optional(),
+                as: z
+                    .enum(['auto', 'photo', 'video', 'document'])
+                    .optional()
+                    .describe(
+                        'How to send. auto (default): .jpg/.jpeg/.png/.webp as a photo, .mp4/.mov/.m4v as a playable video, anything else as a file. document: always as a file.',
+                    ),
             }),
             annotations: SENDS,
         },
-        async ({ chat, path, caption }) => {
+        async ({ chat, path, caption, as }) => {
             const client = await getClient()
             const file = resolve(path)
 
@@ -336,15 +343,22 @@ export function registerTools(server: McpServer): void {
             // A bare string in InputFileLike is read as a file ID / remote URL, not a path.
             // Local files need the `file:` prefix, otherwise mtcute tries to parse the path
             // as a file ID and throws "Unsupported file ID version".
-            const message = await client.sendMedia(chat, InputMedia.auto(`file:${file}`), {
-                caption,
-            })
+            const kind = sendKind(file, as)
+            const input = `file:${file}`
+            const media =
+                kind === 'photo'
+                    ? InputMedia.photo(input)
+                    : kind === 'video'
+                      ? InputMedia.video(input, { ...(await probeVideo(file)), supportsStreaming: true })
+                      : InputMedia.document(input)
+            const message = await client.sendMedia(chat, media, { caption })
 
             return json({
                 ok: true,
                 message_id: message.id,
                 chat_id: message.chat.id,
                 file: basename(file),
+                sent_as: kind,
                 bytes: info.size,
             })
         },
