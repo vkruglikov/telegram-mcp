@@ -7,7 +7,7 @@ import * as z from 'zod'
 import { getClient, listAccounts } from './client.js'
 import { DEFAULT_ACCOUNT, parseAccountName } from './accounts.js'
 import { explain } from './errors.js'
-import { probeVideo, sendKind } from './media.js'
+import { probeVideo, sendKind, videoThumb } from './media.js'
 import { DOWNLOAD_DIR } from './config.js'
 import { dialogInfo, messageInfo, peerInfo, publicPeerInfo, userInfo } from './format.js'
 import { nameMatcher } from './translit.js'
@@ -87,6 +87,16 @@ const SENDS: Annotations = {
     destructiveHint: true,
     idempotentHint: false,
     openWorldHint: true,
+}
+
+async function videoMedia(input: string, file: string) {
+    const meta = await probeVideo(file)
+    const thumb = await videoThumb(file, meta.duration)
+    return InputMedia.video(input, {
+        ...meta,
+        ...(thumb ? { thumb: `file:${thumb}` } : {}),
+        supportsStreaming: true,
+    })
 }
 
 export function registerTools(server: McpServer): void {
@@ -398,7 +408,7 @@ export function registerTools(server: McpServer): void {
                 kind === 'photo'
                     ? InputMedia.photo(input)
                     : kind === 'video'
-                      ? InputMedia.video(input, { ...(await probeVideo(file)), supportsStreaming: true })
+                      ? await videoMedia(input, file)
                       : InputMedia.document(input)
             const message = await client.sendMedia(chat, media, { caption })
 

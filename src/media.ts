@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
-import { extname } from 'node:path'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
 import { promisify } from 'node:util'
 
 export type SendAs = 'auto' | 'photo' | 'video' | 'document'
@@ -45,5 +47,27 @@ export async function probeVideo(file: string): Promise<{ width?: number; height
         }
     } catch {
         return {}
+    }
+}
+
+/**
+ * A JPEG preview for a video upload, made with ffmpeg when it is installed.
+ * Telegram does not draw one for videos uploaded through the API, so without it
+ * the message shows an empty grey box until the video loads. The frame is taken
+ * a little into the video (1.5 s, or the start of a shorter one), at most 320 px
+ * on the long side, as Telegram requires. Returns null when ffmpeg is missing.
+ */
+export async function videoThumb(file: string, duration?: number): Promise<string | null> {
+    const at = duration !== undefined && duration < 2 ? 0 : 1.5
+    const out = join(mkdtempSync(join(tmpdir(), 'tg-thumb-')), 'thumb.jpg')
+    try {
+        await promisify(execFile)('ffmpeg', [
+            '-v', 'error', '-y', '-ss', String(at), '-i', file, '-frames:v', '1',
+            '-vf', "scale='min(320,iw)':'min(320,ih)':force_original_aspect_ratio=decrease",
+            '-q:v', '4', out,
+        ])
+        return out
+    } catch {
+        return null
     }
 }
